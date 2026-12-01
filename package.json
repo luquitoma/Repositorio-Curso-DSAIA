@@ -5,8 +5,9 @@
   "description": "Loja virtual de instrumentos com catálogo e compras fictícias.",
   "type": "module",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
+    "start": "node --env-file=.env src/server.js",
+    "dev": "node --env-file=.env --watch src/server.js",
+    "migrate": "node --env-file=.env src/shared/migrate.js",
     "test": "node --test"
   },
   "dependencies": {

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { pool } from '../../shared/db.js';
 
 const sessions = new Map();
-const sessionSecret = process.env.SESSION_SECRET || 'development-only-secret';
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -10,26 +10,29 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
 }
 
 function verifyPassword(password, stored) {
-  const [salt, expected] = stored.split(':');
-  const actual = crypto.scryptSync(password, salt, 64).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'));
-}
-
-function createToken(userId) {
-  const payload = `${userId}.${Date.now()}`;
-  const signature = crypto.createHmac('sha256', sessionSecret).update(payload).digest('hex');
-  return `${payload}.${signature}`;
+  if (typeof password !== 'string' || typeof stored !== 'string') return false;
+  const [salt, expected, extra] = stored.split(':');
+  if (extra !== undefined || !/^[a-f0-9]{32}$/i.test(salt || '') ||
+      !/^[a-f0-9]{128}$/i.test(expected || '')) return false;
+  const actual = crypto.scryptSync(password, salt, 64);
+  return crypto.timingSafeEqual(actual, Buffer.from(expected, 'hex'));
 }
 
 export function getSessionUser(request) {
   const token = request.headers.cookie?.match(/instrument_session=([^;]+)/)?.[1];
-  const userId = token && sessions.get(token);
-  return userId ? { id: userId } : null;
+  if (!token) return null;
+  const session = sessions.get(token);
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    sessions.delete(token);
+    return null;
+  }
+  return { id: session.userId };
 }
 
 export function createSession(userId) {
-  const token = createToken(userId);
-  sessions.set(token, userId);
+  const token = crypto.randomBytes(32).toString('base64url');
+  sessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS });
   return token;
 }
 
@@ -38,30 +41,66 @@ export function removeSession(request) {
   if (token) sessions.delete(token);
 }
 
-export async function register({ name, email, password }) {
-  if (!name || !email || !password || password.length < 8) {
-    const error = new Error('Nome, email e senha com pelo menos 8 caracteres são obrigatórios.');
-    error.status = 400;
-    throw error;
-  }
-  const normalizedEmail = email.trim().toLowerCase();
-  const [existing] = await pool.execute('SELECT id FROM users WHERE email = ?', [normalizedEmail]);
-  if (existing.length) {
-    const error = new Error('Este email já está cadastrado.');
-    error.status = 409;
-    throw error;
-  }
-  const [result] = await pool.execute(
-    'INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
-    [name.trim(), normalizedEmail, hashPassword(password)]
-  );
-  return { id: result.insertId, name: name.trim(), email: normalizedEmail, role: 'customer' };
+export function getSessionTtlSeconds() {
+  return Math.floor(SESSION_TTL_MS / 1000);
 }
 
-export async function login({ email, password }) {
+const sessionCleanup = setInterval(() => {
+  const now = Date.now();
+  for (const [token, session] of sessions) {
+    if (session.expiresAt <= now) sessions.delete(token);
+  }
+}, 15 * 60 * 1000);
+sessionCleanup.unref();
+
+export async function register(input = {}) {
+  const { name, email, password } = input;
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const fields = {};
+  if (cleanName.length < 2 || cleanName.length > 120) {
+    fields.name = 'Informe um nome entre 2 e 120 caracteres.';
+  }
+  if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    fields.email = 'Informe um email válido com até 254 caracteres.';
+  }
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    fields.password = 'A senha deve conter entre 8 e 128 caracteres.';
+  }
+  if (Object.keys(fields).length) {
+    const error = new Error('Revise os campos destacados e tente novamente.');
+    error.status = 400;
+    error.fields = fields;
+    throw error;
+  }
+  try {
+    const [result] = await pool.execute(
+      'INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
+      [cleanName, normalizedEmail, hashPassword(password)]
+    );
+    return { id: result.insertId, name: cleanName, email: normalizedEmail, role: 'customer' };
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') {
+      const duplicate = new Error('Este email já está cadastrado.');
+      duplicate.status = 409;
+      duplicate.fields = { email: duplicate.message };
+      throw duplicate;
+    }
+    throw error;
+  }
+}
+
+export async function login(input = {}) {
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  const password = typeof input.password === 'string' ? input.password : '';
+  if (!email || !password) {
+    const error = new Error('Email ou senha inválidos.');
+    error.status = 401;
+    throw error;
+  }
   const [rows] = await pool.execute(
     'SELECT id, name, email, role, password_hash, balance_cents FROM users WHERE email = ?',
-    [email.trim().toLowerCase()]
+    [email]
   );
   if (!rows.length || !verifyPassword(password, rows[0].password_hash)) {
     const error = new Error('Email ou senha inválidos.');

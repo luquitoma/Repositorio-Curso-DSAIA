@@ -5,21 +5,43 @@ administrativo e compras totalmente fictícias.
 
 ## Executar localmente
 
-1. Instale Node.js 20+ e MySQL 8+.
+1. Instale Node.js 20.6+ e MySQL 8+.
 2. Instale as dependências:
 
    ```powershell
    npm.cmd install
    ```
 
-3. Crie o banco e o catálogo inicial:
+3. Crie o banco e os usuários MySQL dedicados (substitua as senhas de exemplo por
+   credenciais fortes; não reutilize nem salve essas senhas no repositório):
 
    ```powershell
-   mysql -u root -p < database/schema.sql
+   mysql -u root -p
    ```
 
-4. Copie `.env.example` para `.env` e ajuste as credenciais do MySQL.
-5. Inicie:
+   ```sql
+   CREATE DATABASE instrument_store CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+   CREATE USER 'instrument_store_app'@'localhost' IDENTIFIED BY 'use-a-unique-app-password';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON instrument_store.* TO 'instrument_store_app'@'localhost';
+   CREATE USER 'instrument_store_migrator'@'localhost' IDENTIFIED BY 'use-a-unique-migration-password';
+   GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
+     ON instrument_store.* TO 'instrument_store_migrator'@'localhost';
+   ```
+
+4. Copie `.env.example` para `.env` e preencha as credenciais do aplicativo e do migrador.
+   `MAX_SANDBOX_CREDIT_CENTS` controla o limite por crédito fictício; o padrão é 1.000.000
+   centavos (R$ 10.000,00). O migrador precisa apenas dos privilégios DDL/DML listados acima;
+   o usuário usado em execução mantém somente privilégios DML.
+5. Aplique o schema e os dados iniciais versionados:
+
+   ```powershell
+   npm.cmd run migrate
+   ```
+
+   O comando mantém o histórico em `schema_migrations`; pode ser executado novamente com
+   segurança. Como alternativa para uma instalação manual, `database/schema.sql` contém o
+   schema e a carga inicial.
+6. Inicie:
 
    ```powershell
    npm.cmd start
@@ -27,14 +49,22 @@ administrativo e compras totalmente fictícias.
 
 6. Abra `http://localhost:3000`.
 
-Para criar o primeiro administrador, cadastre uma conta e promova-a diretamente no banco:
+Para criar o primeiro administrador, cadastre uma conta pela interface e promova apenas essa
+conta com acesso restrito ao banco:
 
 ```sql
-UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';
+UPDATE users SET role = 'admin' WHERE email = 'email-cadastrado@example.com';
 ```
 
-O painel administrativo fica disponível em `#/admin`. O sandbox gera apenas saldo
-demonstrativo; não existe pagamento, saque, conversão ou entrega real.
+O painel administrativo fica disponível em `#/admin`. Administradores podem criar e editar
+categorias e produtos, controlar disponibilidade e arquivar produtos sem apagar os dados
+referenciados por pedidos anteriores. Conflitos de slug são rejeitados.
+
+O sandbox gera apenas saldo demonstrativo (limite configurável em centavos); não existe
+pagamento, saque, transferência, conversão ou entrega real. Compras usam uma chave de
+idempotência por tentativa, e saldo, pedido, item e movimentação são persistidos na mesma
+transação MySQL. As sessões expiram após 12 horas e o cookie é `HttpOnly`, `SameSite=Lax`
+e `Secure` em produção.
 
 ## Qualidade
 

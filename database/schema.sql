@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(120) NOT NULL,
   role ENUM('customer', 'admin') NOT NULL DEFAULT 'customer',
   balance_cents BIGINT NOT NULL DEFAULT 0,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT chk_users_balance_nonnegative CHECK (balance_cents BETWEEN 0 AND 9007199254740991)
 );
 
 CREATE TABLE IF NOT EXISTS categories (
@@ -27,8 +28,10 @@ CREATE TABLE IF NOT EXISTS products (
   price_cents BIGINT UNSIGNED NOT NULL,
   image_url VARCHAR(500),
   available BOOLEAN NOT NULL DEFAULT TRUE,
+  archived_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id)
+  CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id),
+  CONSTRAINT chk_products_price_positive CHECK (price_cents BETWEEN 1 AND 9007199254740991)
 );
 
 CREATE TABLE IF NOT EXISTS balance_movements (
@@ -38,16 +41,22 @@ CREATE TABLE IF NOT EXISTS balance_movements (
   type ENUM('credit', 'debit') NOT NULL,
   reason VARCHAR(255) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_movements_user FOREIGN KEY (user_id) REFERENCES users(id)
+  CONSTRAINT fk_movements_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT chk_movements_amount_positive CHECK (amount_cents BETWEEN 1 AND 9007199254740991),
+  INDEX idx_movements_user_created (user_id, created_at)
 );
 
 CREATE TABLE IF NOT EXISTS orders (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   total_cents BIGINT UNSIGNED NOT NULL,
+  idempotency_key CHAR(36) NULL,
   status ENUM('simulated', 'cancelled') NOT NULL DEFAULT 'simulated',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id)
+  CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT chk_orders_total_positive CHECK (total_cents BETWEEN 1 AND 9007199254740991),
+  CONSTRAINT uq_orders_user_idempotency UNIQUE (user_id, idempotency_key),
+  INDEX idx_orders_user_created (user_id, created_at)
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -58,7 +67,9 @@ CREATE TABLE IF NOT EXISTS order_items (
   unit_price_cents BIGINT UNSIGNED NOT NULL,
   quantity INT UNSIGNED NOT NULL DEFAULT 1,
   CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id),
-  CONSTRAINT fk_items_product FOREIGN KEY (product_id) REFERENCES products(id)
+  CONSTRAINT fk_items_product FOREIGN KEY (product_id) REFERENCES products(id),
+  CONSTRAINT chk_items_unit_price_positive CHECK (unit_price_cents BETWEEN 1 AND 9007199254740991),
+  CONSTRAINT chk_items_quantity_positive CHECK (quantity > 0)
 );
 
 INSERT IGNORE INTO categories (name, slug, description) VALUES

@@ -5,7 +5,12 @@ async function request(path, options = {}) {
     body: options.body && JSON.stringify(options.body)
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação.');
+  if (!response.ok) {
+    const error = new Error(data.error || 'Não foi possível concluir a operação.');
+    error.status = response.status;
+    error.fields = data.fields;
+    throw error;
+  }
   return data;
 }
 
@@ -18,8 +23,14 @@ export const api = {
   login: (body) => request('/auth/login', { method: 'POST', body }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   credit: (amountCents) => request('/sandbox/credit', { method: 'POST', body: { amountCents } }),
-  order: (productId) => request('/orders', { method: 'POST', body: { productId } }),
+  sandboxLimits: () => request('/sandbox/limits'),
+  order: (productId, idempotencyKey) => request('/orders', {
+    method: 'POST',
+    body: { productId, idempotencyKey }
+  }),
   orders: () => request('/orders'),
   createCategory: (body) => request('/admin/categories', { method: 'POST', body }),
-  createProduct: (body) => request('/admin/products', { method: 'POST', body })
+  createProduct: (body) => request('/admin/products', { method: 'POST', body }),
+  updateProduct: (id, body) => request(`/admin/products/${id}`, { method: 'PATCH', body }),
+  archiveProduct: (id) => request(`/admin/products/${id}`, { method: 'DELETE' })
 };

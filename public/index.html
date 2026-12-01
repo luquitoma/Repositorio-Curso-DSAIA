@@ -8,18 +8,18 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
-      theme: { extend: { colors: { ink: '#17202a', amber: '#e8a317', cream: '#fffaf0' } } }
+      theme: { extend: { colors: { ink: '#17202a', amber: '#e8a317', 'amber-dark': '#765100', cream: '#fffaf0' } } }
     };
   </script>
 </head>
 <body class="bg-cream text-ink">
   <header class="sticky top-0 z-10 border-b border-amber/20 bg-cream/95 backdrop-blur">
     <nav class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4" aria-label="Navegação principal">
-      <a href="#/" class="text-xl font-black tracking-tight">Harmonia<span class="text-amber">.</span></a>
-      <div id="category-links" class="flex flex-wrap gap-3 text-sm font-semibold"></div>
+      <a href="#/" class="text-xl font-black tracking-tight">Harmonia<span class="text-amber-dark">.</span></a>
+      <div id="category-links" class="flex flex-wrap gap-3 text-sm font-semibold" aria-live="polite"></div>
       <div class="flex items-center gap-3 text-sm">
-        <a href="#/sobre" class="hover:text-amber">Sobre</a>
-        <a href="#/contato" class="hover:text-amber">Contato</a>
+        <a href="#/sobre" class="hover:text-amber-dark">Sobre</a>
+        <a href="#/contato" class="hover:text-amber-dark">Contato</a>
         <a href="#/conta" id="account-link" class="rounded-full bg-ink px-4 py-2 text-white">Entrar</a>
       </div>
     </nav>
