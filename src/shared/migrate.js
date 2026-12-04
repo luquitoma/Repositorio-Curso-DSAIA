@@ -7,14 +7,41 @@ if (!/^[a-zA-Z0-9_]+$/.test(database)) {
   throw new Error('MYSQL_DATABASE pode conter apenas letras, números e sublinhados.');
 }
 
-const connection = await mysql.createConnection({
+const connectionOptions = {
   host: process.env.MYSQL_HOST || 'localhost',
   port: Number(process.env.MYSQL_PORT || 3306),
   user: process.env.MYSQL_MIGRATION_USER || process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_MIGRATION_PASSWORD ?? process.env.MYSQL_PASSWORD ?? '',
   database,
-  multipleStatements: true
-});
+  multipleStatements: true,
+  connectTimeout: 10000
+};
+
+const transientConnectionErrors = new Set([
+  'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'
+]);
+
+function hasTransientConnectionError(error) {
+  if (transientConnectionErrors.has(error?.code)) return true;
+  return Array.isArray(error?.errors) && error.errors.some(hasTransientConnectionError);
+}
+
+async function connectWithRetry() {
+  const maxAttempts = 12;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await mysql.createConnection(connectionOptions);
+    } catch (error) {
+      if (attempt === maxAttempts || !hasTransientConnectionError(error)) throw error;
+      const delayMs = Math.min(1000 * (2 ** (attempt - 1)), 10000);
+      console.warn(`MySQL indisponível; nova tentativa em ${delayMs / 1000}s (${attempt}/${maxAttempts - 1}).`);
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+  throw new Error('Não foi possível conectar ao MySQL.');
+}
+
+const connection = await connectWithRetry();
 
 async function migrationExists(version) {
   const [rows] = await connection.execute(
@@ -107,6 +134,22 @@ try {
       ['002_catalog_archive_and_order_idempotency']
     );
     console.log('Migração 002_catalog_archive_and_order_idempotency aplicada.');
+  }
+
+  if (!(await migrationExists('003_persistent_sessions'))) {
+    await connection.query(`CREATE TABLE IF NOT EXISTS sessions (
+      token_hash CHAR(64) PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      expires_at TIMESTAMP NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      INDEX idx_sessions_expires (expires_at)
+    )`);
+    await connection.execute(
+      'INSERT INTO schema_migrations (version) VALUES (?)',
+      ['003_persistent_sessions']
+    );
+    console.log('MigraÃ§Ã£o 003_persistent_sessions aplicada.');
   }
 } catch (error) {
   console.error('Falha ao executar migrações:', error.code || error.message);

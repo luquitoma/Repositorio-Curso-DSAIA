@@ -12,7 +12,6 @@ import {
 } from './features/catalog/catalog.service.js';
 import { addBalance, getSandboxLimits } from './features/sandbox/sandbox.service.js';
 import { purchase, listOrders } from './features/orders/orders.service.js';
-import { closeDatabase } from './shared/db.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.join(root, '..', 'public');
@@ -45,6 +44,14 @@ function errorResponse(response, error) {
 }
 
 async function body(request) {
+  if (request.body && typeof request.body === 'object' && !Buffer.isBuffer(request.body)) {
+    if (Array.isArray(request.body)) {
+      const error = new Error('O corpo JSON deve ser um objeto.');
+      error.status = 400;
+      throw error;
+    }
+    return request.body;
+  }
   const chunks = [];
   let length = 0;
   for await (const chunk of request) {
@@ -74,7 +81,7 @@ async function body(request) {
 }
 
 async function requireUser(request) {
-  const session = getSessionUser(request);
+  const session = await getSessionUser(request);
   if (!session) {
     const error = new Error('Autenticação necessária.');
     error.status = 401;
@@ -136,11 +143,11 @@ async function api(request, response, url) {
   if (request.method === 'POST' && pathname === '/api/auth/login') {
     const user = await login(await body(request));
     return json(response, 200, user, {
-      'Set-Cookie': `instrument_session=${createSession(user.id)}; Max-Age=${getSessionTtlSeconds()}; HttpOnly; SameSite=Lax; Path=/${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
+      'Set-Cookie': `instrument_session=${await createSession(user.id)}; Max-Age=${getSessionTtlSeconds()}; HttpOnly; SameSite=Lax; Path=/${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
     });
   }
   if (request.method === 'POST' && pathname === '/api/auth/logout') {
-    removeSession(request);
+    await removeSession(request);
     return json(response, 200, { ok: true }, {
       'Set-Cookie': `instrument_session=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
     });
@@ -218,7 +225,7 @@ async function staticFile(request, response, url) {
   }
 }
 
-export const server = http.createServer(async (request, response) => {
+export async function handle(request, response) {
   try {
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) await api(request, response, url);
@@ -226,16 +233,13 @@ export const server = http.createServer(async (request, response) => {
   } catch (error) {
     errorResponse(response, error);
   }
-});
+}
 
-if (process.env.NODE_ENV !== 'test') {
+export const server = http.createServer(handle);
+
+if (process.env.NODE_ENV !== 'test' && process.env.VERCEL !== '1') {
   server.listen(port, () => console.log(`Instrument Store em http://localhost:${port}`));
-  const shutdown = () => {
-    server.close(async () => {
-      await closeDatabase();
-      process.exit(0);
-    });
-  };
+  const shutdown = () => server.close(() => process.exit(0));
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 }

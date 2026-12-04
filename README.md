@@ -3,6 +3,13 @@
 Loja virtual de instrumentos com catálogo por categoria, contas de clientes, painel
 administrativo e compras totalmente fictícias.
 
+## Clonar o repositório
+
+```powershell
+git clone https://github.com/luquitoma/Repositorio-Curso-DSAIA.git
+cd Repositorio-Curso-DSAIA
+```
+
 ## Executar localmente
 
 1. Instale Node.js 20.6+ e MySQL 8+.
@@ -65,6 +72,27 @@ pagamento, saque, transferência, conversão ou entrega real. Compras usam uma c
 idempotência por tentativa, e saldo, pedido, item e movimentação são persistidos na mesma
 transação MySQL. As sessões expiram após 12 horas e o cookie é `HttpOnly`, `SameSite=Lax`
 e `Secure` em produção.
+
+## Hospedar na Vercel
+
+O frontend em `public/` e publicado como conteudo estatico, e `api/[...path].js`
+encaminha as requisicoes `/api/*` para o servidor Node. As sessoes ficam no MySQL
+para continuarem validas entre diferentes instancias serverless.
+
+1. Crie um banco MySQL 8 em um provedor acessivel pela Vercel e permita conexoes de rede.
+2. Importe o repositorio na Vercel, mantendo a raiz do projeto como diretorio raiz.
+3. Cadastre nas variaveis de ambiente da Vercel `MYSQL_HOST`, `MYSQL_PORT`,
+   `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` e `MAX_SANDBOX_CREDIT_CENTS`.
+   Use as credenciais DML do usuario de aplicacao. Nao configure a senha do migrador
+   no deploy da aplicacao.
+4. Antes do primeiro deploy, configure localmente as variaveis do migrador no `.env`
+   e execute `npm run migrate` contra o banco hospedado. Isso cria o schema e a tabela
+   de sessoes persistentes.
+5. Faca o deploy. A Vercel detecta os arquivos estaticos e a funcao Node; nao e necessario
+   comando de build.
+
+Execute `npm run migrate` contra o banco hospedado antes de publicar versoes com novas
+migracoes. O servidor local continua iniciando com `npm start` usando o `.env`.
 
 ## Qualidade
 

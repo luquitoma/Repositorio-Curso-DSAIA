@@ -3,6 +3,7 @@ import { pool } from '../../shared/db.js';
 
 const sessions = new Map();
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const useMemorySessions = process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT);
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -18,27 +19,42 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(actual, Buffer.from(expected, 'hex'));
 }
 
-export function getSessionUser(request) {
+export async function getSessionUser(request) {
   const token = request.headers.cookie?.match(/instrument_session=([^;]+)/)?.[1];
   if (!token) return null;
-  const session = sessions.get(token);
-  if (!session) return null;
-  if (session.expiresAt <= Date.now()) {
-    sessions.delete(token);
-    return null;
+  if (useMemorySessions) {
+    const session = sessions.get(token);
+    if (!session || session.expiresAt <= Date.now()) {
+      sessions.delete(token);
+      return null;
+    }
+    return { id: session.userId };
   }
-  return { id: session.userId };
+  const [rows] = await pool.execute(
+    'SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > CURRENT_TIMESTAMP',
+    [crypto.createHash('sha256').update(token).digest('hex')]
+  );
+  return rows.length ? { id: rows[0].user_id } : null;
 }
 
-export function createSession(userId) {
+export async function createSession(userId) {
   const token = crypto.randomBytes(32).toString('base64url');
-  sessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS });
+  if (useMemorySessions) {
+    sessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS });
+  } else {
+    await pool.execute(
+      'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? SECOND))',
+      [crypto.createHash('sha256').update(token).digest('hex'), userId, Math.floor(SESSION_TTL_MS / 1000)]
+    );
+  }
   return token;
 }
 
-export function removeSession(request) {
+export async function removeSession(request) {
   const token = request.headers.cookie?.match(/instrument_session=([^;]+)/)?.[1];
-  if (token) sessions.delete(token);
+  if (!token) return;
+  if (useMemorySessions) sessions.delete(token);
+  else await pool.execute('DELETE FROM sessions WHERE token_hash = ?', [crypto.createHash('sha256').update(token).digest('hex')]);
 }
 
 export function getSessionTtlSeconds() {

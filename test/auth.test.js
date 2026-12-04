@@ -18,13 +18,13 @@ test('malformed password hashes fail verification safely', () => {
   assert.equal(verifyPassword('senha-segura-123', null), false);
 });
 
-test('sessions are opaque, expire on a fixed TTL, and can be revoked', () => {
-  const token = createSession(42);
+test('sessions are opaque, expire on a fixed TTL, and can be revoked', async () => {
+  const token = await createSession(42);
   const request = { headers: { cookie: `instrument_session=${token}` } };
 
   assert.equal(token.length >= 40, true);
-  assert.deepEqual(getSessionUser(request), { id: 42 });
+  assert.deepEqual(await getSessionUser(request), { id: 42 });
   assert.equal(getSessionTtlSeconds() > 0, true);
-  removeSession(request);
-  assert.equal(getSessionUser(request), null);
+  await removeSession(request);
+  assert.equal(await getSessionUser(request), null);
 });
