@@ -93,11 +93,11 @@ FROM categories WHERE slug = 'teclas';
 INSERT IGNORE INTO products (category_id, name, slug, description, price_cents, image_url)
 SELECT id, 'Bateria Pulso', 'bateria-pulso',
   'Conjunto de bateria compacto para exercitar seu ritmo.', 219900,
-  'https://images.unsplash.com/photo-1543443258-92b04ad5ec67?w=800'
+  'https://commons.wikimedia.org/wiki/Special:FilePath/5-piece_drum_kit_with_two_crash_cymbals.jpg?width=800'
 FROM categories WHERE slug = 'percussao';
 
 INSERT IGNORE INTO products (category_id, name, slug, description, price_cents, image_url)
 SELECT id, 'Saxofone Brisa', 'saxofone-brisa',
   'Saxofone com projeção clara para músicos iniciantes e experientes.', 174900,
-  'https://images.unsplash.com/photo-1605020420620-20c943cc4669?w=800'
+  'https://commons.wikimedia.org/wiki/Special:FilePath/KeilwerthAltoSax.JPG?width=800'
 FROM categories WHERE slug = 'sopro';

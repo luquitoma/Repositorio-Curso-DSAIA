@@ -151,6 +151,34 @@ try {
     );
     console.log('MigraÃ§Ã£o 003_persistent_sessions aplicada.');
   }
+
+  if (!(await migrationExists('004_correct_instrument_images'))) {
+    await connection.execute(
+      `UPDATE products
+       SET image_url = ?
+       WHERE slug = 'bateria-pulso'
+         AND (image_url IS NULL OR image_url = ?)`,
+      [
+        'https://commons.wikimedia.org/wiki/Special:FilePath/5-piece_drum_kit_with_two_crash_cymbals.jpg?width=800',
+        'https://images.unsplash.com/photo-1543443258-92b04ad5ec67?w=800'
+      ]
+    );
+    await connection.execute(
+      `UPDATE products
+       SET image_url = ?
+       WHERE slug = 'saxofone-brisa'
+         AND (image_url IS NULL OR image_url = ?)`,
+      [
+        'https://commons.wikimedia.org/wiki/Special:FilePath/KeilwerthAltoSax.JPG?width=800',
+        'https://images.unsplash.com/photo-1605020420620-20c943cc4669?w=800'
+      ]
+    );
+    await connection.execute(
+      'INSERT INTO schema_migrations (version) VALUES (?)',
+      ['004_correct_instrument_images']
+    );
+    console.log('Migração 004_correct_instrument_images aplicada.');
+  }
 } catch (error) {
   console.error('Falha ao executar migrações:', error.code || error.message);
   process.exitCode = 1;
